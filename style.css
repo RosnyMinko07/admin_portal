@@ -445,8 +445,8 @@ h1, h2, h3, h4, .brand h1 {
 
 .metric-card:hover {
     transform: translateY(-4px);
-    box-shadow: 0 16px 30px rgba(27, 94, 32, 0.15);
-    border-color: rgba(27, 94, 32, 0.4);
+    box-shadow: 0 16px 30px rgba(19, 35, 91, 0.12);
+    border-color: rgba(47, 91, 211, 0.45);
 }
 
 /* Spinner de chargement */
@@ -679,4 +679,120 @@ tr:last-child td {
     .toggle-sidebar {
         display: block;
     }
+}
+
+/* ============================================================
+   9. GRAPHIQUES DU TABLEAU DE BORD
+   Une série par graphique, couleur de la marque, survol + tableau.
+   ============================================================ */
+.charts-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    margin-bottom: 24px;
+}
+
+.charts-grid .panel { margin-bottom: 0; }
+
+.chart-panel .panel-header { margin-bottom: 8px; }
+.chart-panel .panel-header h3 i { color: var(--primary-light); margin-right: 6px; }
+
+.chart {
+    --chart-bar: #2F5BD3;
+    --chart-bar-active: #13235B;
+    position: relative;
+    min-height: 180px;
+}
+
+.chart svg { display: block; overflow: visible; }
+
+.chart .chart-bar {
+    fill: var(--chart-bar);
+    transition: fill 0.15s ease, opacity 0.15s ease;
+}
+.chart .is-hovering .chart-bar { opacity: 0.4; }
+.chart .is-hovering .chart-bar.is-active { opacity: 1; fill: var(--chart-bar-active); }
+
+.chart .chart-grid { stroke: #EEF1F7; stroke-width: 1; }
+.chart .chart-baseline { stroke: #CBD3E3; stroke-width: 1; }
+.chart .chart-track { fill: #F1F4FA; }
+
+.chart .chart-axis-label {
+    font-size: 11px;
+    fill: var(--text-muted);
+    font-family: 'Inter', sans-serif;
+}
+.chart .chart-value-label {
+    font-size: 12px;
+    font-weight: 600;
+    fill: var(--text-primary);
+    font-family: 'Inter', sans-serif;
+}
+.chart .chart-cat-label {
+    font-size: 13px;
+    font-weight: 500;
+    fill: var(--text-secondary);
+    font-family: 'Inter', sans-serif;
+}
+.chart rect[tabindex]:focus { outline: none; }
+.chart rect[tabindex]:focus-visible { stroke: var(--primary-light); stroke-width: 1.5; stroke-dasharray: 3 3; }
+
+.chart-tooltip {
+    position: absolute;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+    background: var(--bg-dark);
+    color: #fff;
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 12px;
+    line-height: 1.4;
+    white-space: nowrap;
+    box-shadow: var(--shadow-lg);
+    display: flex;
+    flex-direction: column;
+    z-index: 5;
+}
+.chart-tooltip strong { font-size: 14px; font-weight: 700; }
+.chart-tooltip .tt-label { color: #B8C2DC; }
+
+.chart-empty {
+    min-height: 180px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: var(--text-muted);
+    font-size: 13px;
+    border: 1.5px dashed var(--border-color);
+    border-radius: 12px;
+    text-align: center;
+    padding: 16px;
+}
+.chart-empty i { font-size: 26px; color: #C9D2E6; }
+
+.chart-details { margin-top: 10px; font-size: 13px; }
+.chart-details summary {
+    cursor: pointer;
+    color: var(--text-secondary);
+    font-weight: 500;
+    width: fit-content;
+}
+.chart-details summary:hover { color: var(--primary-light); }
+.chart-table { width: 100%; margin-top: 8px; border-collapse: collapse; }
+.chart-table th, .chart-table td {
+    text-align: left;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border-color);
+}
+.chart-table td:last-child, .chart-table th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+
+.muted-dash { color: var(--text-muted); }
+
+.metric-details h3 { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 1100px) {
+    .charts-grid { grid-template-columns: 1fr; }
 }

@@ -8,26 +8,11 @@ const SUPABASE_KEY = "sb_publishable_4JrRsL6ziYiq5QEXV1grKQ_aa1KHJ3_";
 // Initialisation du client Supabase CDN
 const supabaseClient = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
-// Données Démo de secours (si pas encore connecté à Supabase Auth)
-let demoSubscribers = [
-    { name: "Mme Koumba Solange", phone: "+241077123456", tier: "solidaire", expires: "28 Fév 2026", status: "actif" },
-    { name: "M. Ondo Pierre", phone: "+241066987654", tier: "mboolo", expires: "01 Fév 2026", status: "expire" },
-    { name: "Mme Obone Patricia", phone: "+241074112233", tier: "tycoon", expires: "15 Mars 2026", status: "actif" }
-];
-
-let demoTontines = [
-    { name: "Tontine les Reines du Komo", president: "Mme Koumba Solange", amount: "50 000 FCFA", members: 12, pot: "600 000 FCFA", status: "Active" },
-    { name: "Solidarité Akanda 2026", president: "M. Ondo Pierre", amount: "25 000 FCFA", members: 8, pot: "200 000 FCFA", status: "Active" },
-    { name: "Business Tycoon Owendo", president: "Mme Obone Patricia", amount: "100 000 FCFA", members: 20, pot: "2 000 000 FCFA", status: "Active" }
-];
-
-let demoUsers = [
-    { name: "Mme Koumba Solange", phone: "+241077123456", role: "president", joined: "10 Jan 2026", status: "Actif" },
-    { name: "M. Ondo Pierre", phone: "+241066987654", role: "president", joined: "15 Jan 2026", status: "Actif" },
-    { name: "Mme Obone Patricia", phone: "+241074112233", role: "president", joined: "01 Fév 2026", status: "Actif" },
-    { name: "Jean-Paul Nzue", phone: "+241077001122", role: "membre", joined: "12 Jan 2026", status: "Actif" },
-    { name: "Marcelle Mendome", phone: "+241066445566", role: "membre", joined: "18 Jan 2026", status: "Actif" }
-];
+// Données affichées : uniquement celles lues dans la base, jamais d'exemple.
+// (Les noms de variables « demo… » sont gardés pour le reste du fichier.)
+let demoSubscribers = [];
+let demoTontines = [];
+let demoUsers = [];
 
 // Échappe le texte avant de l'insérer en HTML : noms de tontines, noms et
 // numéros sont saisis par les utilisateurs et ne doivent jamais être
@@ -251,63 +236,223 @@ async function fetchLiveSupabaseData() {
     renderTables();
 
     try {
-        // 1. Charger les utilisateurs réels depuis Supabase
-        const { data: usersData, error: uErr } = await supabaseClient.from('utilisateurs').select('*');
-        if (!uErr && usersData) {
-            demoUsers = usersData.map(u => ({
-                name: u.nom || 'Utilisateur',
+        // Tout est lu en parallèle ; la RLS n'ouvre ces tables qu'à un admin.
+        const [usersRes, tontinesRes, membresRes, subsRes, cotisRes] = await Promise.all([
+            supabaseClient.from('utilisateurs')
+                .select('nom, telephone, role, cree_a, abonnement_forfait, abonnement_statut, abonnement_expire_le'),
+            supabaseClient.from('tontines')
+                .select('id, nom, montant_cotisation, president_telephone, est_active, cree_a'),
+            supabaseClient.from('membres_tontine').select('tontine_id, statut'),
+            supabaseClient.from('abonnements_saas')
+                .select('telephone_president, forfait, montant, statut, expire_le, cree_a')
+                .order('cree_a', { ascending: false }),
+            supabaseClient.from('cotisations').select('montant, paye, paye_le').eq('paye', true)
+        ]);
+        const erreur = [usersRes, tontinesRes, membresRes, subsRes, cotisRes].find(r => r.error);
+        if (erreur) throw erreur.error;
+
+        const users = usersRes.data || [];
+        const tontines = tontinesRes.data || [];
+        const membres = membresRes.data || [];
+        const subs = subsRes.data || [];
+        const cotisations = cotisRes.data || [];
+        const now = new Date();
+        const nomDe = new Map(users.map(u => [u.telephone, u.nom]));
+
+        // Membres non exclus par tontine (la cagnotte d'un tour = cotisation ×
+        // membres non exclus, hors bénéficiaire du tour, comme dans l'app).
+        const actifsParTontine = new Map();
+        for (const m of membres) {
+            if (EXCLUS.includes(m.statut)) continue;
+            actifsParTontine.set(m.tontine_id, (actifsParTontine.get(m.tontine_id) || 0) + 1);
+        }
+
+        demoUsers = users
+            .slice()
+            .sort((a, b) => new Date(b.cree_a || 0) - new Date(a.cree_a || 0))
+            .map(u => ({
+                name: u.nom || 'Sans nom',
                 phone: u.telephone,
                 role: u.role || 'membre',
-                joined: u.cree_a ? new Date(u.cree_a).toLocaleDateString('fr-FR') : 'Récemment',
-                status: 'Actif'
+                joined: u.cree_a ? new Date(u.cree_a).toLocaleDateString('fr-FR') : '—',
+                forfaitActif: forfaitEnCours(u, now),
+                forfait: u.abonnement_forfait
             }));
 
-            // Mettre à jour les compteurs réels
-            document.getElementById('stat-members').innerText = usersData.length;
-            const pres = usersData.filter(u => u.role === 'president');
-            document.getElementById('stat-presidents').innerText = pres.length;
-        }
+        demoTontines = tontines.map(t => {
+            const montant = t.montant_cotisation || 0;
+            const nbMembres = actifsParTontine.get(t.id) || 0;
+            return {
+                name: t.nom,
+                president: nomDe.get(t.president_telephone) || t.president_telephone,
+                amount: fcfa(montant),
+                members: nbMembres,
+                pot: fcfa(montant * Math.max(0, nbMembres - 1)),
+                status: t.est_active ? 'Active' : 'Terminée',
+                active: !!t.est_active
+            };
+        });
 
-        // 2. Charger les tontines réelles depuis Supabase
-        const { data: tontinesData, error: tErr } = await supabaseClient.from('tontines').select('*');
-        if (!tErr && tontinesData) {
-            let totalVolume = 0;
-            demoTontines = tontinesData.map(t => {
-                const montant = t.montant_cotisation || 0;
-                totalVolume += (montant * 10);
-                return {
-                    name: t.nom,
-                    president: t.president_telephone,
-                    amount: montant.toLocaleString('fr-FR') + ' FCFA',
-                    members: 10,
-                    pot: (montant * 10).toLocaleString('fr-FR') + ' FCFA',
-                    status: t.est_active ? 'Active' : 'Inactive'
-                };
-            });
-            document.getElementById('stat-volume').innerText = totalVolume.toLocaleString('fr-FR') + ' FCFA';
-        }
+        demoSubscribers = subs.map(s => {
+            const expire = s.expire_le ? new Date(s.expire_le) : null;
+            const enCours = ['actif', 'active'].includes(s.statut) && (!expire || expire > now);
+            return {
+                name: nomDe.get(s.telephone_president) || 'Président',
+                phone: s.telephone_president,
+                tier: s.forfait || 'mboolo',
+                amount: s.montant || 0,
+                expires: expire ? expire.toLocaleDateString('fr-FR') : 'Indéterminée',
+                status: enCours ? 'actif' : 'expire'
+            };
+        });
 
-        // 3. Charger les abonnements SaaS réels depuis Supabase
-        const { data: subsData, error: sErr } = await supabaseClient.from('abonnements_saas').select('*');
-        if (!sErr && subsData) {
-            let totalRev = 0;
-            demoSubscribers = subsData.map(s => {
-                totalRev += (s.montant || 0);
-                return {
-                    name: "Président " + s.telephone_president,
-                    phone: s.telephone_president,
-                    tier: s.forfait || 'mboolo',
-                    expires: s.expire_le ? new Date(s.expire_le).toLocaleDateString('fr-FR') : 'Indéterminé',
-                    status: s.statut === 'actif' ? 'actif' : 'expire'
-                };
-            });
-            document.getElementById('stat-revenue').innerText = totalRev.toLocaleString('fr-FR') + ' FCFA';
-        }
-
+        renderDashboard({ users, tontines, membres: actifsParTontine, subs, cotisations, now });
         renderTables();
     } catch (e) {
-        console.log("Fetch live data error:", e);
+        console.error("Lecture des données impossible :", e);
+        ['stat-revenue-sub', 'stat-presidents-sub', 'stat-members-sub', 'stat-volume-sub']
+            .forEach(id => setText(id, 'Données indisponibles'));
     }
+}
+
+const EXCLUS = ['exclu', 'excluded'];
+
+function fcfa(n) {
+    return `${Math.round(n).toLocaleString('fr-FR')} FCFA`;
+}
+
+// Format court pour les axes : 12 500 → « 12,5 k ».
+function fcfaCourt(n) {
+    if (n >= 1e6) return `${(n / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} M`;
+    if (n >= 1e3) return `${(n / 1e3).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} k`;
+    return Math.round(n).toLocaleString('fr-FR');
+}
+
+function setText(id, text) {
+    const node = document.getElementById(id);
+    if (node) node.textContent = text;
+}
+
+function forfaitEnCours(u, now) {
+    const expire = u.abonnement_expire_le ? new Date(u.abonnement_expire_le) : null;
+    return u.role === 'president'
+        && ['actif', 'active'].includes(u.abonnement_statut)
+        && (!expire || expire > now);
+}
+
+// Les 6 derniers mois, du plus ancien au mois en cours.
+function derniersMois(now, n = 6) {
+    const mois = [];
+    for (let i = n - 1; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        mois.push({
+            key: `${d.getFullYear()}-${d.getMonth()}`,
+            label: d.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', ''),
+            long: d.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })
+        });
+    }
+    return mois;
+}
+
+function cleMois(date) {
+    const d = new Date(date);
+    return `${d.getFullYear()}-${d.getMonth()}`;
+}
+
+// Additionne une valeur par mois sur les 6 derniers mois.
+function parMois(rows, dateField, valueFn, mois) {
+    const totaux = new Map(mois.map(m => [m.key, 0]));
+    for (const r of rows) {
+        if (!r[dateField]) continue;
+        const k = cleMois(r[dateField]);
+        if (totaux.has(k)) totaux.set(k, totaux.get(k) + valueFn(r));
+    }
+    return mois.map(m => ({ label: m.label, long: m.long, value: totaux.get(m.key) }));
+}
+
+// 2 bis. TABLEAU DE BORD : indicateurs et graphiques, uniquement sur données réelles
+function renderDashboard({ users, tontines, membres, subs, cotisations, now }) {
+    const mois = derniersMois(now);
+    const cleCeMois = cleMois(now);
+    const moisPrec = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const clePrec = cleMois(moisPrec);
+
+    // Revenus des forfaits
+    const revenuMois = subs.filter(s => s.cree_a && cleMois(s.cree_a) === cleCeMois)
+        .reduce((t, s) => t + (s.montant || 0), 0);
+    const revenuPrec = subs.filter(s => s.cree_a && cleMois(s.cree_a) === clePrec)
+        .reduce((t, s) => t + (s.montant || 0), 0);
+    const revenuTotal = subs.reduce((t, s) => t + (s.montant || 0), 0);
+    setText('stat-revenue', fcfa(revenuMois));
+    let sousRevenu = `Total depuis le début : ${fcfa(revenuTotal)}`;
+    if (revenuPrec > 0) {
+        const evol = Math.round(((revenuMois - revenuPrec) / revenuPrec) * 100);
+        sousRevenu = `${evol >= 0 ? '+' : ''}${evol} % par rapport à ${moisPrec.toLocaleDateString('fr-FR', { month: 'long' })}`;
+    }
+    setText('stat-revenue-sub', sousRevenu);
+
+    // Forfaits actifs
+    const presidents = users.filter(u => u.role === 'president');
+    const actifs = presidents.filter(u => forfaitEnCours(u, now));
+    setText('stat-presidents', actifs.length.toLocaleString('fr-FR'));
+    setText('stat-presidents-sub', `sur ${presidents.length} président${presidents.length > 1 ? 's' : ''} inscrit${presidents.length > 1 ? 's' : ''}`);
+
+    // Utilisateurs
+    const nouveaux = users.filter(u => u.cree_a && cleMois(u.cree_a) === cleCeMois).length;
+    setText('stat-members', users.length.toLocaleString('fr-FR'));
+    setText('stat-members-sub', `${nouveaux} nouveau${nouveaux > 1 ? 'x' : ''} ce mois-ci`);
+
+    // Cotisations validées (argent réellement suivi dans l'app)
+    const volume = cotisations.reduce((t, c) => t + (c.montant || 0), 0);
+    const tontinesActives = tontines.filter(t => t.est_active);
+    const nbMembres = tontinesActives.reduce((t, x) => t + (membres.get(x.id) || 0), 0);
+    setText('stat-volume', fcfa(volume));
+    setText('stat-volume-sub',
+        `${tontinesActives.length} tontine${tontinesActives.length > 1 ? 's' : ''} active${tontinesActives.length > 1 ? 's' : ''} · ${nbMembres} membre${nbMembres > 1 ? 's' : ''}`);
+
+    if (typeof ChartsTonti === 'undefined') return;
+
+    const nombre = v => Math.round(v).toLocaleString('fr-FR');
+    ChartsTonti.bars(document.getElementById('chart-signups'), {
+        data: parMois(users, 'cree_a', () => 1, mois),
+        format: nombre,
+        headers: ['Mois', 'Inscrits'],
+        tableHost: document.getElementById('table-signups'),
+        emptyMessage: 'Aucune inscription sur les 6 derniers mois'
+    });
+
+    const montant = (v, axe) => axe ? fcfaCourt(v) : fcfa(v);
+    ChartsTonti.bars(document.getElementById('chart-revenue'), {
+        data: parMois(subs, 'cree_a', s => s.montant || 0, mois),
+        format: montant,
+        headers: ['Mois', 'Revenus'],
+        tableHost: document.getElementById('table-revenue'),
+        emptyMessage: 'Aucun forfait encaissé pour le moment'
+    });
+
+    ChartsTonti.bars(document.getElementById('chart-cotisations'), {
+        data: parMois(cotisations, 'paye_le', c => c.montant || 0, mois),
+        format: montant,
+        headers: ['Mois', 'Cotisations'],
+        tableHost: document.getElementById('table-cotisations'),
+        emptyMessage: 'Aucune cotisation validée pour le moment'
+    });
+
+    const parForfait = { mboolo: 0, solidaire: 0, tycoon: 0 };
+    for (const u of actifs) {
+        if (u.abonnement_forfait in parForfait) parForfait[u.abonnement_forfait]++;
+    }
+    ChartsTonti.hbars(document.getElementById('chart-forfaits'), {
+        data: [
+            { label: 'Mboolo', value: parForfait.mboolo, note: '1 tontine · 2 500 FCFA/mois' },
+            { label: 'Solidaire', value: parForfait.solidaire, note: '2 tontines · 5 000 FCFA/mois' },
+            { label: 'Tycoon', value: parForfait.tycoon, note: 'Illimité · 10 000 FCFA/mois' }
+        ],
+        format: nombre,
+        headers: ['Forfait', 'Présidents'],
+        tableHost: document.getElementById('table-forfaits'),
+        emptyMessage: 'Aucun forfait actif pour le moment'
+    });
 }
 
 
@@ -319,12 +464,12 @@ function renderTables() {
         if (demoSubscribers.length === 0) {
             latestSubsBody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:#94A3B8;">Aucun abonnement souscrit pour le moment</td></tr>`;
         } else {
-            latestSubsBody.innerHTML = demoSubscribers.map(sub => `
+            latestSubsBody.innerHTML = demoSubscribers.slice(0, 5).map(sub => `
                 <tr>
                     <td><strong>${esc(sub.name)}</strong></td>
                     <td>${esc(sub.phone)}</td>
                     <td><span class="badge ${esc(sub.tier)}">${esc(sub.tier).toUpperCase()}</span></td>
-                    <td>${sub.tier === 'mboolo' ? '2 500 FCFA' : (sub.tier === 'solidaire' ? '5 000 FCFA' : '10 000 FCFA')}</td>
+                    <td>${esc(fcfa(sub.amount))}</td>
                     <td><span class="badge ${esc(sub.status)}">${sub.status === 'actif' ? 'Actif' : 'Expiré'}</span></td>
                 </tr>
             `).join('');
@@ -365,9 +510,9 @@ function renderTables() {
                     <td><strong>${esc(t.name)}</strong></td>
                     <td>${esc(t.president)}</td>
                     <td>${esc(t.amount)}</td>
-                    <td>${esc(t.members)} membres</td>
+                    <td>${esc(t.members)} membre${t.members > 1 ? 's' : ''}</td>
                     <td><strong>${esc(t.pot)}</strong></td>
-                    <td><span class="badge active">${esc(t.status)}</span></td>
+                    <td><span class="badge ${t.active ? 'active' : 'expire'}">${esc(t.status)}</span></td>
                 </tr>
             `).join('');
         }
@@ -385,7 +530,11 @@ function renderTables() {
                     <td>${esc(u.phone)}</td>
                     <td><span class="badge ${esc(u.role)}">${esc(u.role).toUpperCase()}</span></td>
                     <td>${esc(u.joined)}</td>
-                    <td><span class="badge active">${esc(u.status)}</span></td>
+                    <td>${u.role !== 'president'
+                        ? '<span class="muted-dash">—</span>'
+                        : u.forfaitActif
+                            ? `<span class="badge ${esc(u.forfait)}">${esc(u.forfait).toUpperCase()}</span>`
+                            : '<span class="badge expire">Inactif</span>'}</td>
                 </tr>
             `).join('');
         }

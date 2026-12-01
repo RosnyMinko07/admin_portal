@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Supabase JS Client CDN -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <link rel="stylesheet" href="style.css?v=2026-11-21c">
+    <link rel="stylesheet" href="style.css?v=2026-12-01a">
 </head>
 <body>
 
@@ -142,42 +142,89 @@
                 <!-- TAB 1 : VUE D'ENSEMBLE (OVERVIEW) -->
                 <section id="tab-overview" class="tab-content active">
                     
-                    <!-- CARTES DE MÉTRIQUES -->
+                    <!-- INDICATEURS : tous calculés depuis la base (aucune valeur écrite en dur) -->
                     <div class="metrics-grid">
                         <div class="metric-card gold">
                             <div class="icon"><i class="fa-solid fa-coins"></i></div>
                             <div class="metric-details">
-                                <span class="label">Revenus SaaS (Ce mois)</span>
-                                <h3 id="stat-revenue">375 000 FCFA</h3>
-                                <span class="trend positive"><i class="fa-solid fa-arrow-trend-up"></i> +18% vs mois dernier</span>
+                                <span class="label">Revenus des forfaits · ce mois</span>
+                                <h3 id="stat-revenue">—</h3>
+                                <span class="subtext" id="stat-revenue-sub">Chargement…</span>
                             </div>
                         </div>
 
                         <div class="metric-card green">
-                            <div class="icon"><i class="fa-solid fa-user-tie"></i></div>
+                            <div class="icon"><i class="fa-solid fa-crown"></i></div>
                             <div class="metric-details">
-                                <span class="label">Présidents Actifs</span>
-                                <h3 id="stat-presidents">85</h3>
-                                <span class="subtext">Forfaits Mboolo, Solidaire & Tycoon</span>
+                                <span class="label">Forfaits actifs</span>
+                                <h3 id="stat-presidents">—</h3>
+                                <span class="subtext" id="stat-presidents-sub">Chargement…</span>
                             </div>
                         </div>
 
                         <div class="metric-card blue">
                             <div class="icon"><i class="fa-solid fa-users"></i></div>
                             <div class="metric-details">
-                                <span class="label">Total Membres Inscrits</span>
-                                <h3 id="stat-members">1 420</h3>
-                                <span class="subtext">Utilisateurs enregistrés</span>
+                                <span class="label">Utilisateurs inscrits</span>
+                                <h3 id="stat-members">—</h3>
+                                <span class="subtext" id="stat-members-sub">Chargement…</span>
                             </div>
                         </div>
 
                         <div class="metric-card purple">
                             <div class="icon"><i class="fa-solid fa-vault"></i></div>
                             <div class="metric-details">
-                                <span class="label">Volume Tontines Organisées</span>
-                                <h3 id="stat-volume">42 500 000 FCFA</h3>
-                                <span class="subtext">Argent en circulation (Hors App)</span>
+                                <span class="label">Cotisations validées</span>
+                                <h3 id="stat-volume">—</h3>
+                                <span class="subtext" id="stat-volume-sub">Chargement…</span>
                             </div>
+                        </div>
+                    </div>
+
+                    <!-- GRAPHIQUES : 6 derniers mois -->
+                    <div class="charts-grid">
+                        <div class="panel chart-panel">
+                            <div class="panel-header">
+                                <div>
+                                    <h3><i class="fa-solid fa-user-plus"></i> Nouveaux inscrits</h3>
+                                    <p class="panel-sub">Comptes créés par mois · 6 derniers mois</p>
+                                </div>
+                            </div>
+                            <div class="chart" id="chart-signups"></div>
+                            <details class="chart-details"><summary>Voir les chiffres</summary><div id="table-signups"></div></details>
+                        </div>
+
+                        <div class="panel chart-panel">
+                            <div class="panel-header">
+                                <div>
+                                    <h3><i class="fa-solid fa-coins"></i> Revenus des forfaits</h3>
+                                    <p class="panel-sub">Forfaits encaissés par mois, en FCFA</p>
+                                </div>
+                            </div>
+                            <div class="chart" id="chart-revenue"></div>
+                            <details class="chart-details"><summary>Voir les chiffres</summary><div id="table-revenue"></div></details>
+                        </div>
+
+                        <div class="panel chart-panel">
+                            <div class="panel-header">
+                                <div>
+                                    <h3><i class="fa-solid fa-hand-holding-dollar"></i> Cotisations validées</h3>
+                                    <p class="panel-sub">Cotisations confirmées par les présidents, en FCFA</p>
+                                </div>
+                            </div>
+                            <div class="chart" id="chart-cotisations"></div>
+                            <details class="chart-details"><summary>Voir les chiffres</summary><div id="table-cotisations"></div></details>
+                        </div>
+
+                        <div class="panel chart-panel">
+                            <div class="panel-header">
+                                <div>
+                                    <h3><i class="fa-solid fa-layer-group"></i> Forfaits actifs par type</h3>
+                                    <p class="panel-sub">Présidents dont le forfait est en cours</p>
+                                </div>
+                            </div>
+                            <div class="chart" id="chart-forfaits"></div>
+                            <details class="chart-details"><summary>Voir les chiffres</summary><div id="table-forfaits"></div></details>
                         </div>
                     </div>
 
@@ -258,7 +305,7 @@
                                         <th>Président</th>
                                         <th>Cotisation / Membre</th>
                                         <th>Membres</th>
-                                        <th>Cagnotte Mensuelle</th>
+                                        <th>Cagnotte par tour</th>
                                         <th>Statut</th>
                                     </tr>
                                 </thead>
@@ -291,7 +338,7 @@
                                         <th>Téléphone</th>
                                         <th>Rôle</th>
                                         <th>Date d'inscription</th>
-                                        <th>Statut</th>
+                                        <th>Forfait</th>
                                     </tr>
                                 </thead>
                                 <tbody id="users-table-body">
@@ -403,7 +450,8 @@
     </div>
 
     <!-- Changer v= à chaque mise à jour pour forcer le rechargement. -->
-    <script src="app.js?v=2026-11-21c"></script>
+    <script src="charts.js?v=2026-12-01a"></script>
+    <script src="app.js?v=2026-12-01a"></script>
 </body>
 </html>
 
