@@ -106,6 +106,10 @@
                     <i class="fa-solid fa-life-ring"></i> Récupérations
                     <span class="menu-badge hidden" id="recup-badge">0</span>
                 </a>
+                <a href="#avis" class="menu-item" data-tab="avis">
+                    <i class="fa-solid fa-star"></i> Avis
+                    <span class="menu-badge hidden" id="avis-badge">0</span>
+                </a>
             </nav>
 
             <div class="sidebar-footer">
@@ -380,6 +384,36 @@
                                     </tr>
                                 </thead>
                                 <tbody id="recup-table-body">
+                                    <!-- Rempli en JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- TAB 6 : AVIS DU SITE -->
+                <section id="tab-avis" class="tab-content">
+                    <div class="panel">
+                        <div class="panel-header">
+                            <div>
+                                <h3>Avis envoyés depuis le site</h3>
+                                <p class="panel-sub">Un avis n'apparaît sur le site qu'après « Publier ». Refusez les insultes, la publicité et les numéros ou adresses.</p>
+                            </div>
+                        </div>
+                        <div class="table-responsive">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Date</th>
+                                        <th>Prénom</th>
+                                        <th>Ville</th>
+                                        <th>Note</th>
+                                        <th>Avis</th>
+                                        <th>Statut</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="avis-table-body">
                                     <!-- Rempli en JS -->
                                 </tbody>
                             </table>

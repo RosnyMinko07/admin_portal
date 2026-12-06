@@ -827,3 +827,6 @@ tr:last-child td {
 /* Résiliation et factures */
 .badge.resilie { background: #FFEDD5; color: #C2410C; }
 code.facture { font-size: 12px; background: #F3EAD7; color: #13301F; padding: 2px 6px; border-radius: 6px; white-space: nowrap; }
+
+/* Avis du site */
+td.avis-note { color: #D99A12; letter-spacing: 1px; white-space: nowrap; }

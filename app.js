@@ -314,6 +314,7 @@ async function fetchLiveSupabaseData() {
         renderDashboard({ users, tontines, membres: actifsParTontine, subs, cotisations, now });
         renderTables();
         chargerRecuperations();
+        chargerAvis();
     } catch (e) {
         console.error("Lecture des données impossible :", e);
         ['stat-revenue-sub', 'stat-presidents-sub', 'stat-members-sub', 'stat-volume-sub']
@@ -407,6 +408,78 @@ window.changerStatutRecup = async function (idx, statut, silencieux = false) {
     if (error) { alert('Échec : ' + error.message); return; }
     d.statut = statut;
     renderRecuperations();
+};
+
+// ---------- Avis envoyés depuis le site ----------
+let listeAvis = [];
+const STATUTS_AVIS = { en_attente: 'En attente', publie: 'Publié', refuse: 'Refusé' };
+
+async function chargerAvis() {
+    const body = document.getElementById('avis-table-body');
+    if (!supabaseClient || !body) return;
+    const { data, error } = await supabaseClient
+        .from('avis')
+        .select('id, prenom, ville, note, commentaire, statut, cree_a')
+        .order('cree_a', { ascending: false })
+        .limit(300);
+    if (error) {
+        console.error('Avis :', error);
+        body.innerHTML = `<tr><td colspan="7" style="text-align:center; color:#94A3B8;">Lecture impossible</td></tr>`;
+        return;
+    }
+    listeAvis = data || [];
+    renderAvis();
+}
+
+function renderAvis() {
+    const body = document.getElementById('avis-table-body');
+    const badge = document.getElementById('avis-badge');
+    const enAttente = listeAvis.filter(a => a.statut === 'en_attente').length;
+    if (badge) {
+        badge.textContent = String(enAttente);
+        badge.classList.toggle('hidden', enAttente === 0);
+    }
+    if (!body) return;
+    if (listeAvis.length === 0) {
+        body.innerHTML = `<tr><td colspan="7" style="text-align:center; color:#94A3B8;">Aucun avis pour le moment</td></tr>`;
+        return;
+    }
+    body.innerHTML = listeAvis.map((a, idx) => `
+        <tr>
+            <td>${esc(new Date(a.cree_a).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }))}</td>
+            <td><strong>${esc(a.prenom)}</strong></td>
+            <td>${a.ville ? esc(a.ville) : '<span class="muted-dash">—</span>'}</td>
+            <td class="avis-note" title="${esc(a.note)} sur 5">${'★'.repeat(a.note)}${'☆'.repeat(5 - a.note)}</td>
+            <td style="max-width:340px; white-space:normal;">${esc(a.commentaire)}</td>
+            <td><span class="badge ${a.statut === 'en_attente' ? 'pending' : a.statut === 'publie' ? 'actif' : 'expire'}">${esc(STATUTS_AVIS[a.statut] || a.statut)}</span></td>
+            <td style="white-space:nowrap;">
+                ${a.statut !== 'publie' ? `<button class="btn-primary-sm" onclick="modererAvis(${idx}, 'publie')">Publier</button>` : ''}
+                ${a.statut === 'publie' ? `<button class="btn-secondary-sm" onclick="modererAvis(${idx}, 'en_attente')">Retirer</button>` : ''}
+                ${a.statut === 'en_attente' ? `<button class="btn-secondary-sm" onclick="modererAvis(${idx}, 'refuse')">Refuser</button>` : ''}
+                <button class="btn-secondary-sm" title="Supprimer définitivement" onclick="supprimerAvis(${idx})"><i class="fa-solid fa-trash"></i></button>
+            </td>
+        </tr>
+    `).join('');
+}
+
+window.modererAvis = async function (idx, statut) {
+    const a = listeAvis[idx];
+    if (!a) return;
+    const { error } = await supabaseClient.from('avis')
+        .update({ statut, modere_le: new Date().toISOString() }).eq('id', a.id);
+    if (error) { alert('Échec : ' + error.message); return; }
+    a.statut = statut;
+    renderAvis();
+};
+
+window.supprimerAvis = async function (idx) {
+    const a = listeAvis[idx];
+    if (!a) return;
+    if (!confirm(`Supprimer définitivement l'avis de ${a.prenom} ? Cette action ne peut pas être annulée.`)) return;
+    const { error } = await supabaseClient.from('avis').delete().eq('id', a.id);
+    if (error) { alert('Échec : ' + error.message); return; }
+    listeAvis.splice(idx, 1);
+    renderAvis();
 };
 
 function fcfa(n) {
@@ -733,7 +806,8 @@ function setupNavigation() {
                 subscriptions: "Gestion des Abonnements SaaS",
                 tontines: "Tontines Actives",
                 users: "Utilisateurs Inscrits",
-                recuperations: "Récupération de comptes"
+                recuperations: "Récupération de comptes",
+                avis: "Avis du site"
             };
             pageTitle.innerText = titles[tabId] || "Dashboard Admin";
 
