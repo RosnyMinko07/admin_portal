@@ -308,6 +308,7 @@ async function fetchLiveSupabaseData() {
 
         renderDashboard({ users, tontines, membres: actifsParTontine, subs, cotisations, now });
         renderTables();
+        chargerRecuperations();
     } catch (e) {
         console.error("Lecture des données impossible :", e);
         ['stat-revenue-sub', 'stat-presidents-sub', 'stat-members-sub', 'stat-volume-sub']
@@ -316,6 +317,92 @@ async function fetchLiveSupabaseData() {
 }
 
 const EXCLUS = ['exclu', 'excluded'];
+
+// ---------- Demandes de récupération de compte ----------
+let demandesRecup = [];
+const STATUTS_RECUP = { en_attente: 'En attente', traitee: 'Traitée', refusee: 'Refusée' };
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+async function chargerRecuperations() {
+    const body = document.getElementById('recup-table-body');
+    if (!supabaseClient || !body) return;
+    const { data, error } = await supabaseClient
+        .from('demandes_recuperation')
+        .select('id, nom, telephone, ancien_email, contact, message, statut, cree_a')
+        .order('cree_a', { ascending: false })
+        .limit(200);
+    if (error) {
+        console.error('Demandes de récupération :', error);
+        body.innerHTML = `<tr><td colspan="8" style="text-align:center; color:#94A3B8;">Lecture impossible</td></tr>`;
+        return;
+    }
+    demandesRecup = data || [];
+    renderRecuperations();
+}
+
+function renderRecuperations() {
+    const body = document.getElementById('recup-table-body');
+    const badge = document.getElementById('recup-badge');
+    const enAttente = demandesRecup.filter(d => d.statut === 'en_attente').length;
+    if (badge) {
+        badge.textContent = String(enAttente);
+        badge.classList.toggle('hidden', enAttente === 0);
+    }
+    if (!body) return;
+    if (demandesRecup.length === 0) {
+        body.innerHTML = `<tr><td colspan="8" style="text-align:center; color:#94A3B8;">Aucune demande pour le moment</td></tr>`;
+        return;
+    }
+    body.innerHTML = demandesRecup.map((d, idx) => `
+        <tr>
+            <td>${esc(new Date(d.cree_a).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }))}</td>
+            <td><strong>${esc(d.nom)}</strong></td>
+            <td>${esc(d.telephone)}</td>
+            <td>${d.ancien_email ? esc(d.ancien_email) : '<span class="muted-dash">—</span>'}</td>
+            <td>${esc(d.contact)}</td>
+            <td style="max-width:260px; white-space:normal;">${d.message ? esc(d.message) : '<span class="muted-dash">—</span>'}</td>
+            <td><span class="badge ${d.statut === 'en_attente' ? 'pending' : d.statut === 'traitee' ? 'actif' : 'expire'}">${esc(STATUTS_RECUP[d.statut] || d.statut)}</span></td>
+            <td style="white-space:nowrap;">${d.statut === 'en_attente' ? `
+                <button class="btn-primary-sm" onclick="rattacherRecup(${idx})">Rattacher un e-mail</button>
+                <button class="btn-secondary-sm" onclick="changerStatutRecup(${idx}, 'refusee')">Refuser</button>`
+                : `<button class="btn-secondary-sm" onclick="changerStatutRecup(${idx}, 'en_attente')">Rouvrir</button>`}
+            </td>
+        </tr>
+    `).join('');
+}
+
+// Rattache l'e-mail donné au profil du numéro (fonction admin_rattacher_compte),
+// puis marque la demande comme traitée.
+window.rattacherRecup = async function (idx) {
+    const d = demandesRecup[idx];
+    if (!d) return;
+    const propose = EMAIL_RE.test(d.contact) ? d.contact : '';
+    const email = (prompt(
+        `Rattacher le compte ${d.telephone} (${d.nom}) à quel e-mail ?\n\n` +
+        `La personne doit d'abord avoir demandé un code de connexion avec cette adresse dans l'application.`,
+        propose
+    ) || '').trim().toLowerCase();
+    if (!email) return;
+    if (!EMAIL_RE.test(email)) { alert('Adresse e-mail invalide.'); return; }
+    try {
+        const { error } = await supabaseClient.rpc('admin_rattacher_compte', { p_telephone: d.telephone, p_email: email });
+        if (error) throw error;
+        await changerStatutRecup(idx, 'traitee', true);
+        alert(`Compte ${d.telephone} rattaché à ${email}. La personne peut se connecter avec cet e-mail.`);
+    } catch (err) {
+        alert('Échec : ' + (err.message || err));
+    }
+};
+
+window.changerStatutRecup = async function (idx, statut, silencieux = false) {
+    const d = demandesRecup[idx];
+    if (!d) return;
+    if (!silencieux && statut === 'refusee' && !confirm(`Refuser la demande de ${d.nom} (${d.telephone}) ?`)) return;
+    const { error } = await supabaseClient.from('demandes_recuperation').update({ statut }).eq('id', d.id);
+    if (error) { alert('Échec : ' + error.message); return; }
+    d.statut = statut;
+    renderRecuperations();
+};
 
 function fcfa(n) {
     return `${Math.round(n).toLocaleString('fr-FR')} FCFA`;
@@ -552,7 +639,7 @@ const MOYENS_PAIEMENT = ['airtel_money', 'moov_money', 'especes', 'manuel_admin'
 async function activerAbonnement(phone, tier, moyen = 'manuel_admin') {
     if (!MOYENS_PAIEMENT.includes(moyen)) throw new Error("Moyen de paiement inconnu");
     if (!supabaseClient) throw new Error("Service indisponible");
-    if (!/^\+241\d{9}$/.test(phone)) throw new Error("Numéro invalide (format attendu : +241 suivi de 9 chiffres)");
+    if (!/^\+[1-9]\d{6,14}$/.test(phone)) throw new Error("Numéro invalide (format international attendu : +241…, +33…)");
     if (!PRIX_FORFAITS[tier]) throw new Error("Forfait inconnu");
 
     const { data: profil, error: pErr } = await supabaseClient
@@ -629,7 +716,8 @@ function setupNavigation() {
                 overview: "Vue d'ensemble",
                 subscriptions: "Gestion des Abonnements SaaS",
                 tontines: "Tontines Actives",
-                users: "Utilisateurs Inscrits"
+                users: "Utilisateurs Inscrits",
+                recuperations: "Récupération de comptes"
             };
             pageTitle.innerText = titles[tabId] || "Dashboard Admin";
 

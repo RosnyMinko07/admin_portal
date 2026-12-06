@@ -11,9 +11,9 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
     <!-- FontAwesome Icônes -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
     <!-- Supabase JS Client CDN -->
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
     <link rel="stylesheet" href="style.css?v=2026-12-01a">
 </head>
 <body>
@@ -101,6 +101,10 @@
                 </a>
                 <a href="#users" class="menu-item" data-tab="users">
                     <i class="fa-solid fa-user-gear"></i> Utilisateurs
+                </a>
+                <a href="#recuperations" class="menu-item" data-tab="recuperations">
+                    <i class="fa-solid fa-life-ring"></i> Récupérations
+                    <span class="menu-badge hidden" id="recup-badge">0</span>
                 </a>
             </nav>
 
@@ -349,6 +353,37 @@
                     </div>
                 </section>
 
+
+                <!-- TAB 5 : DEMANDES DE RÉCUPÉRATION DE COMPTE -->
+                <section id="tab-recuperations" class="tab-content">
+                    <div class="panel">
+                        <div class="panel-header">
+                            <div>
+                                <h3>Demandes de récupération de compte</h3>
+                                <p class="panel-sub">Envoyées depuis « Je n'ai plus accès à mon compte ». Vérifiez l'identité (appel ou WhatsApp) avant de rattacher un e-mail.</p>
+                            </div>
+                        </div>
+                        <div class="table-responsive">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Date</th>
+                                        <th>Nom</th>
+                                        <th>Numéro du compte</th>
+                                        <th>Ancien e-mail</th>
+                                        <th>Contact</th>
+                                        <th>Message</th>
+                                        <th>Statut</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="recup-table-body">
+                                    <!-- Rempli en JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
 
             </div>
         </main>
