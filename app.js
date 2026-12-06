@@ -239,12 +239,12 @@ async function fetchLiveSupabaseData() {
         // Tout est lu en parallèle ; la RLS n'ouvre ces tables qu'à un admin.
         const [usersRes, tontinesRes, membresRes, subsRes, cotisRes] = await Promise.all([
             supabaseClient.from('utilisateurs')
-                .select('nom, telephone, role, cree_a, abonnement_forfait, abonnement_statut, abonnement_expire_le, abonnement_resilie_le, essai_gratuit_utilise'),
+                .select('id, nom, telephone, role, cree_a, abonnement_forfait, abonnement_statut, abonnement_expire_le, abonnement_resilie_le, essai_gratuit_utilise'),
             supabaseClient.from('tontines')
                 .select('id, nom, montant_cotisation, president_telephone, est_active, cree_a'),
             supabaseClient.from('membres_tontine').select('tontine_id, statut'),
             supabaseClient.from('abonnements_saas')
-                .select('telephone_president, forfait, montant, statut, expire_le, cree_a, numero_facture, resilie_le')
+                .select('id, telephone_president, forfait, montant, statut, expire_le, cree_a, numero_facture, resilie_le')
                 .order('cree_a', { ascending: false }),
             supabaseClient.from('cotisations').select('montant, paye, paye_le').eq('paye', true)
         ]);
@@ -271,6 +271,9 @@ async function fetchLiveSupabaseData() {
             .slice()
             .sort((a, b) => new Date(b.cree_a || 0) - new Date(a.cree_a || 0))
             .map(u => ({
+                id: u.id,
+                rawName: u.nom || '',
+                expireIso: u.abonnement_expire_le,
                 name: u.nom || 'Sans nom',
                 phone: u.telephone,
                 role: u.role || 'membre',
@@ -286,6 +289,7 @@ async function fetchLiveSupabaseData() {
             const montant = t.montant_cotisation || 0;
             const nbMembres = actifsParTontine.get(t.id) || 0;
             return {
+                id: t.id,
                 name: t.nom,
                 president: nomDe.get(t.president_telephone) || t.president_telephone,
                 amount: fcfa(montant),
@@ -300,6 +304,8 @@ async function fetchLiveSupabaseData() {
             const expire = s.expire_le ? new Date(s.expire_le) : null;
             const enCours = ['actif', 'active'].includes(s.statut) && (!expire || expire > now);
             return {
+                id: s.id,
+                expireIso: s.expire_le,
                 name: nomDe.get(s.telephone_president) || 'Président',
                 phone: s.telephone_president,
                 tier: s.forfait || 'mboolo',
@@ -307,7 +313,7 @@ async function fetchLiveSupabaseData() {
                 expires: expire ? expire.toLocaleDateString('fr-FR') : 'Indéterminée',
                 invoice: s.numero_facture || '',
                 // Résilié : reste actif jusqu'à la date de fin, puis n'est pas renouvelé.
-                status: !enCours ? 'expire' : s.resilie_le ? 'resilie' : 'actif'
+                status: s.statut === 'annule' ? 'annule' : !enCours ? 'expire' : s.resilie_le ? 'resilie' : 'actif'
             };
         });
 
@@ -622,10 +628,10 @@ function renderDashboard({ users, tontines, membres, subs, cotisations, now }) {
 
 
 // 3. AFFICHAGE DES TABLEAUX DYNAMIQUES
-const LIBELLES_STATUT = { actif: 'Actif', resilie: 'Résilié', expire: 'Expiré' };
+const LIBELLES_STATUT = { actif: 'Actif', resilie: 'Résilié', expire: 'Expiré', annule: 'Annulé' };
 function badgeStatut(sub) {
     const titre = sub.status === 'resilie' ? ` title="Résilié : actif jusqu'au ${esc(sub.expires)}, non renouvelé"` : '';
-    return `<span class="badge ${esc(sub.status)}"${titre}>${LIBELLES_STATUT[sub.status] || esc(sub.status)}</span>`;
+    return `<span class="badge ${esc(sub.status === 'annule' ? 'expire' : sub.status)}"${titre}>${LIBELLES_STATUT[sub.status] || esc(sub.status)}</span>`;
 }
 
 function renderTables() {
@@ -661,10 +667,13 @@ function renderTables() {
                     <td>${sub.invoice ? `<code class="facture">${esc(sub.invoice)}</code>` : '<span class="muted-dash">—</span>'}</td>
                     <td>${esc(sub.expires)}</td>
                     <td>${badgeStatut(sub)}</td>
-                    <td>
+                    <td style="white-space:nowrap;">
                         <button class="btn-primary-sm" onclick="prolongSub(${idx})">
-                            ${sub.status === 'expire' ? 'Réactiver' : 'Prolonger'}
+                            ${['expire', 'annule'].includes(sub.status) ? 'Réactiver' : 'Prolonger'}
                         </button>
+                        <button class="btn-secondary-sm" title="Modifier la date de fin" onclick="modifierFinSub(${idx})"><i class="fa-regular fa-calendar"></i></button>
+                        ${['actif', 'resilie'].includes(sub.status)
+                            ? `<button class="btn-secondary-sm danger" title="Annuler ce forfait" onclick="annulerSub(${idx})"><i class="fa-solid fa-ban"></i></button>` : ''}
                     </td>
                 </tr>
             `).join('');
@@ -675,9 +684,9 @@ function renderTables() {
     const tontinesTableBody = document.getElementById("tontines-table-body");
     if (tontinesTableBody) {
         if (demoTontines.length === 0) {
-            tontinesTableBody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:#94A3B8;">Aucune tontine créée pour le moment</td></tr>`;
+            tontinesTableBody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:#94A3B8;">Aucune tontine créée pour le moment</td></tr>`;
         } else {
-            tontinesTableBody.innerHTML = demoTontines.map(t => `
+            tontinesTableBody.innerHTML = demoTontines.map((t, idx) => `
                 <tr>
                     <td><strong>${esc(t.name)}</strong></td>
                     <td>${esc(t.president)}</td>
@@ -685,6 +694,10 @@ function renderTables() {
                     <td>${esc(t.members)} membre${t.members > 1 ? 's' : ''}</td>
                     <td><strong>${esc(t.pot)}</strong></td>
                     <td><span class="badge ${t.active ? 'active' : 'expire'}">${esc(t.status)}</span></td>
+                    <td style="white-space:nowrap;">
+                        <button class="btn-secondary-sm" onclick="basculerTontine(${idx})">${t.active ? 'Désactiver' : 'Réactiver'}</button>
+                        <button class="btn-secondary-sm danger" title="Supprimer définitivement" onclick="supprimerTontine(${idx})"><i class="fa-solid fa-trash"></i></button>
+                    </td>
                 </tr>
             `).join('');
         }
@@ -694,9 +707,9 @@ function renderTables() {
     const usersTableBody = document.getElementById("users-table-body");
     if (usersTableBody) {
         if (demoUsers.length === 0) {
-            usersTableBody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:#94A3B8;">Aucun utilisateur en base de données</td></tr>`;
+            usersTableBody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:#94A3B8;">Aucun utilisateur en base de données</td></tr>`;
         } else {
-            usersTableBody.innerHTML = demoUsers.map(u => `
+            usersTableBody.innerHTML = demoUsers.map((u, idx) => `
                 <tr>
                     <td><strong>${esc(u.name)}</strong></td>
                     <td>${esc(u.phone)}</td>
@@ -711,6 +724,11 @@ function renderTables() {
                     <td>${u.essaiUtilise
                         ? '<span class="badge pending">Utilisé</span>'
                         : '<span class="muted-dash">—</span>'}</td>
+                    <td style="white-space:nowrap;">${u.role === 'admin' ? '<span class="muted-dash">—</span>' : `
+                        <button class="btn-primary-sm" title="Activer ou prolonger un forfait" onclick="forfaitUtilisateur(${idx})"><i class="fa-solid fa-crown"></i> Forfait</button>
+                        <button class="btn-secondary-sm" title="Modifier" onclick="modifierUtilisateur(${idx})"><i class="fa-solid fa-pen"></i></button>
+                        <button class="btn-secondary-sm danger" title="Supprimer" onclick="supprimerUtilisateur(${idx})"><i class="fa-solid fa-trash"></i></button>`}
+                    </td>
                 </tr>
             `).join('');
         }
@@ -766,6 +784,205 @@ async function activerAbonnement(phone, tier, moyen = 'manuel_admin') {
 
     return expire;
 }
+
+// ---------- Fenêtre générique de modification ----------
+// champs : [{ id, label, type ('text' | 'select' | 'date'), value, options, required }]
+function ouvrirEdition({ titre, champs, bouton = 'Enregistrer', danger = false, valider }) {
+    const modal = document.getElementById('edit-modal');
+    const zone = document.getElementById('edit-fields');
+    const erreur = document.getElementById('edit-error');
+    const submit = document.getElementById('edit-submit');
+    document.getElementById('edit-modal-title').textContent = titre;
+    submit.textContent = bouton;
+    submit.classList.toggle('danger-plein', danger);
+    erreur.textContent = '';
+    zone.innerHTML = champs.map(c => {
+        if (c.type === 'info') return `<p class="edit-info">${c.html}</p>`;
+        const attrs = `id="edit-${c.id}" ${c.required ? 'required' : ''}`;
+        const input = c.type === 'select'
+            ? `<select ${attrs}>${c.options.map(o => `<option value="${esc(o.value)}" ${o.value === c.value ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`
+            : `<input type="${c.type || 'text'}" ${attrs} value="${esc(c.value ?? '')}" ${c.maxlength ? `maxlength="${c.maxlength}"` : ''} autocomplete="off">`;
+        return `<div class="form-group"><label for="edit-${c.id}">${esc(c.label)}</label>${input}</div>`;
+    }).join('');
+    modal.classList.remove('hidden');
+    const premier = zone.querySelector('input, select');
+    if (premier) premier.focus();
+
+    const form = document.getElementById('edit-form');
+    form.onsubmit = async (e) => {
+        e.preventDefault();
+        const valeurs = {};
+        champs.filter(c => c.type !== 'info').forEach(c => { valeurs[c.id] = document.getElementById(`edit-${c.id}`).value.trim(); });
+        submit.disabled = true;
+        erreur.textContent = '';
+        try {
+            await valider(valeurs);
+            modal.classList.add('hidden');
+            fetchLiveSupabaseData();
+        } catch (err) {
+            erreur.textContent = err.message || String(err);
+        } finally {
+            submit.disabled = false;
+        }
+    };
+}
+
+function fermerEdition() {
+    document.getElementById('edit-modal').classList.add('hidden');
+}
+
+const LIBELLES_FORFAIT = { mboolo: 'Mboolo (2 500 FCFA)', solidaire: 'Solidaire (5 000 FCFA)', tycoon: 'Tycoon (10 000 FCFA)' };
+const LIBELLES_MOYEN = { especes: 'Espèces / validation manuelle', airtel_money: 'Airtel Money', moov_money: 'Moov Money' };
+
+// ---------- Utilisateurs ----------
+window.forfaitUtilisateur = function (idx) {
+    const u = demoUsers[idx];
+    if (!u) return;
+    ouvrirEdition({
+        titre: `Forfait de ${u.name}`,
+        bouton: 'Activer pour 30 jours',
+        champs: [
+            { type: 'info', html: `${esc(u.phone)} · ${u.forfaitActif ? `forfait ${esc(u.forfait).toUpperCase()} actif jusqu'au ${esc(u.expires)} : les 30 jours s'ajoutent à cette date.` : 'aucun forfait actif.'}` },
+            { id: 'tier', label: 'Forfait', type: 'select', value: u.forfait || 'solidaire',
+              options: Object.entries(LIBELLES_FORFAIT).map(([value, label]) => ({ value, label })) },
+            { id: 'moyen', label: 'Paiement reçu', type: 'select', value: 'especes',
+              options: Object.entries(LIBELLES_MOYEN).map(([value, label]) => ({ value, label })) }
+        ],
+        valider: async (v) => {
+            const expire = await activerAbonnement(u.phone, v.tier, v.moyen);
+            alert(`Forfait ${v.tier.toUpperCase()} actif pour ${u.phone} jusqu'au ${new Date(expire).toLocaleDateString('fr-FR')}.`);
+        }
+    });
+};
+
+window.modifierUtilisateur = function (idx) {
+    const u = demoUsers[idx];
+    if (!u) return;
+    ouvrirEdition({
+        titre: `Modifier ${u.name}`,
+        champs: [
+            { type: 'info', html: `Numéro : ${esc(u.phone)} (le numéro se change depuis l'application, Profil &gt; Sécurité du compte).` },
+            { id: 'nom', label: 'Nom', value: u.rawName, maxlength: 100, required: true },
+            { id: 'role', label: 'Rôle', type: 'select', value: u.role,
+              options: [{ value: 'membre', label: 'Membre' }, { value: 'president', label: 'Président' }] }
+        ],
+        valider: async (v) => {
+            if (!v.nom) throw new Error('Le nom ne peut pas être vide.');
+            const { error } = await supabaseClient.from('utilisateurs')
+                .update({ nom: v.nom, role: v.role, modifie_a: new Date().toISOString() }).eq('id', u.id);
+            if (error) throw error;
+        }
+    });
+};
+
+window.supprimerUtilisateur = function (idx) {
+    const u = demoUsers[idx];
+    if (!u) return;
+    ouvrirEdition({
+        titre: `Supprimer ${u.name} ?`,
+        bouton: 'Supprimer le profil',
+        danger: true,
+        champs: [
+            { type: 'info', html: `Le profil de <strong>${esc(u.name)}</strong> (${esc(u.phone)}) sera effacé. Ses tontines, cotisations et factures restent en base.<br><br>`
+                + `Son compte de connexion n'est pas supprimé : s'il se reconnecte, un profil vide sera recréé. Cette action ne peut pas être annulée.` },
+            { id: 'confirmation', label: `Tapez SUPPRIMER pour confirmer`, required: true }
+        ],
+        valider: async (v) => {
+            if (v.confirmation !== 'SUPPRIMER') throw new Error('Tapez SUPPRIMER en majuscules pour confirmer.');
+            const { error } = await supabaseClient.from('utilisateurs').delete().eq('id', u.id);
+            if (error) throw error;
+        }
+    });
+};
+
+// ---------- Abonnements ----------
+// Le profil du président garde la date de fin de son dernier forfait : on le
+// met à jour quand la ligne modifiée est ce forfait-là.
+async function majProfilSiDernier(sub, changements) {
+    const { data: profil, error } = await supabaseClient.from('utilisateurs')
+        .select('abonnement_expire_le').eq('telephone', sub.phone).maybeSingle();
+    if (error) throw error;
+    if (!profil || !profil.abonnement_expire_le || !sub.expireIso) return;
+    if (new Date(profil.abonnement_expire_le).getTime() !== new Date(sub.expireIso).getTime()) return;
+    const { error: uErr } = await supabaseClient.from('utilisateurs')
+        .update({ ...changements, modifie_a: new Date().toISOString() }).eq('telephone', sub.phone);
+    if (uErr) throw uErr;
+}
+
+window.modifierFinSub = function (idx) {
+    const sub = demoSubscribers[idx];
+    if (!sub) return;
+    const actuelle = sub.expireIso ? new Date(sub.expireIso).toISOString().slice(0, 10) : '';
+    ouvrirEdition({
+        titre: `Date de fin — ${sub.name}`,
+        champs: [
+            { type: 'info', html: `${esc(sub.phone)} · forfait ${esc(sub.tier).toUpperCase()}${sub.invoice ? ` · facture ${esc(sub.invoice)}` : ''}` },
+            { id: 'fin', label: 'Nouvelle date de fin', type: 'date', value: actuelle, required: true }
+        ],
+        valider: async (v) => {
+            if (!v.fin) throw new Error('Choisissez une date.');
+            const fin = new Date(`${v.fin}T23:59:59`);
+            const enCours = fin > new Date();
+            const statut = enCours ? 'actif' : 'expire';
+            const { error } = await supabaseClient.from('abonnements_saas')
+                .update({ expire_le: fin.toISOString(), statut }).eq('id', sub.id);
+            if (error) throw error;
+            await majProfilSiDernier(sub, { abonnement_expire_le: fin.toISOString(), abonnement_statut: statut });
+        }
+    });
+};
+
+window.annulerSub = function (idx) {
+    const sub = demoSubscribers[idx];
+    if (!sub) return;
+    ouvrirEdition({
+        titre: `Annuler le forfait de ${sub.name} ?`,
+        bouton: 'Annuler le forfait',
+        danger: true,
+        champs: [
+            { type: 'info', html: `Le forfait ${esc(sub.tier).toUpperCase()} de ${esc(sub.phone)} s'arrête tout de suite (au lieu du ${esc(sub.expires)}). `
+                + `La facture reste dans l'historique. Pour le rendre de nouveau actif : « Réactiver ».` }
+        ],
+        valider: async () => {
+            const maintenant = new Date().toISOString();
+            const { error } = await supabaseClient.from('abonnements_saas')
+                .update({ statut: 'annule', expire_le: maintenant }).eq('id', sub.id);
+            if (error) throw error;
+            await majProfilSiDernier(sub, { abonnement_statut: 'expire', abonnement_expire_le: maintenant });
+        }
+    });
+};
+
+// ---------- Tontines ----------
+window.basculerTontine = async function (idx) {
+    const t = demoTontines[idx];
+    if (!t) return;
+    const active = !t.active;
+    if (!active && !confirm(`Désactiver « ${t.name} » ? Les membres la verront comme terminée. Vous pourrez la réactiver.`)) return;
+    const { error } = await supabaseClient.from('tontines').update({ est_active: active }).eq('id', t.id);
+    if (error) { alert('Échec : ' + error.message); return; }
+    fetchLiveSupabaseData();
+};
+
+window.supprimerTontine = function (idx) {
+    const t = demoTontines[idx];
+    if (!t) return;
+    ouvrirEdition({
+        titre: `Supprimer « ${t.name} » ?`,
+        bouton: 'Supprimer définitivement',
+        danger: true,
+        champs: [
+            { type: 'info', html: `<strong>Tout l'historique de cette tontine sera effacé</strong> : membres, tours, cotisations, preuves de paiement, pénalités et caisse de secours. `
+                + `Cette action ne peut pas être annulée et il n'existe aucune sauvegarde.<br><br>Pour simplement l'arrêter, utilisez plutôt « Désactiver ».` },
+            { id: 'confirmation', label: `Tapez le nom de la tontine pour confirmer : ${t.name}`, required: true }
+        ],
+        valider: async (v) => {
+            if (v.confirmation !== t.name) throw new Error('Le nom tapé ne correspond pas.');
+            const { error } = await supabaseClient.from('tontines').delete().eq('id', t.id);
+            if (error) throw error;
+        }
+    });
+};
 
 // PROLONGER / ACTIVER UN ABONNEMENT
 window.prolongSub = async function(idx) {
@@ -889,6 +1106,9 @@ function setupModal() {
             }
         });
     }
+
+    // Fenêtre de modification
+    document.querySelectorAll('#edit-modal [data-fermer]').forEach(b => b.addEventListener('click', fermerEdition));
 
     // Modal Nouvel Admin
     const adminModal = document.getElementById("add-admin-modal");

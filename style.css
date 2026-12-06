@@ -830,3 +830,12 @@ code.facture { font-size: 12px; background: #F3EAD7; color: #13301F; padding: 2p
 
 /* Avis du site */
 td.avis-note { color: #D99A12; letter-spacing: 1px; white-space: nowrap; }
+
+/* Actions sur les lignes */
+.btn-secondary-sm.danger { color: #B91C1C; }
+.btn-secondary-sm.danger:hover { background: #FEE2E2; }
+.btn-primary-sm.danger-plein { background: #B91C1C; }
+.btn-primary-sm.danger-plein:hover { background: #991B1B; }
+td .btn-primary-sm, td .btn-secondary-sm { margin-right: 4px; }
+.edit-info { color: #475569; font-size: 14px; margin-bottom: 14px; line-height: 1.5; }
+.edit-error { color: #B91C1C; font-size: 14px; min-height: 1.2em; margin: 4px 0 8px; }
