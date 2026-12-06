@@ -239,12 +239,12 @@ async function fetchLiveSupabaseData() {
         // Tout est lu en parallèle ; la RLS n'ouvre ces tables qu'à un admin.
         const [usersRes, tontinesRes, membresRes, subsRes, cotisRes] = await Promise.all([
             supabaseClient.from('utilisateurs')
-                .select('nom, telephone, role, cree_a, abonnement_forfait, abonnement_statut, abonnement_expire_le'),
+                .select('nom, telephone, role, cree_a, abonnement_forfait, abonnement_statut, abonnement_expire_le, abonnement_resilie_le, essai_gratuit_utilise'),
             supabaseClient.from('tontines')
                 .select('id, nom, montant_cotisation, president_telephone, est_active, cree_a'),
             supabaseClient.from('membres_tontine').select('tontine_id, statut'),
             supabaseClient.from('abonnements_saas')
-                .select('telephone_president, forfait, montant, statut, expire_le, cree_a')
+                .select('telephone_president, forfait, montant, statut, expire_le, cree_a, numero_facture, resilie_le')
                 .order('cree_a', { ascending: false }),
             supabaseClient.from('cotisations').select('montant, paye, paye_le').eq('paye', true)
         ]);
@@ -276,7 +276,10 @@ async function fetchLiveSupabaseData() {
                 role: u.role || 'membre',
                 joined: u.cree_a ? new Date(u.cree_a).toLocaleDateString('fr-FR') : '—',
                 forfaitActif: forfaitEnCours(u, now),
-                forfait: u.abonnement_forfait
+                forfait: u.abonnement_forfait,
+                resilie: !!u.abonnement_resilie_le && forfaitEnCours(u, now),
+                expires: u.abonnement_expire_le ? new Date(u.abonnement_expire_le).toLocaleDateString('fr-FR') : '',
+                essaiUtilise: !!u.essai_gratuit_utilise
             }));
 
         demoTontines = tontines.map(t => {
@@ -302,7 +305,9 @@ async function fetchLiveSupabaseData() {
                 tier: s.forfait || 'mboolo',
                 amount: s.montant || 0,
                 expires: expire ? expire.toLocaleDateString('fr-FR') : 'Indéterminée',
-                status: enCours ? 'actif' : 'expire'
+                invoice: s.numero_facture || '',
+                // Résilié : reste actif jusqu'à la date de fin, puis n'est pas renouvelé.
+                status: !enCours ? 'expire' : s.resilie_le ? 'resilie' : 'actif'
             };
         });
 
@@ -544,6 +549,12 @@ function renderDashboard({ users, tontines, membres, subs, cotisations, now }) {
 
 
 // 3. AFFICHAGE DES TABLEAUX DYNAMIQUES
+const LIBELLES_STATUT = { actif: 'Actif', resilie: 'Résilié', expire: 'Expiré' };
+function badgeStatut(sub) {
+    const titre = sub.status === 'resilie' ? ` title="Résilié : actif jusqu'au ${esc(sub.expires)}, non renouvelé"` : '';
+    return `<span class="badge ${esc(sub.status)}"${titre}>${LIBELLES_STATUT[sub.status] || esc(sub.status)}</span>`;
+}
+
 function renderTables() {
     // Derniers abonnements
     const latestSubsBody = document.getElementById("latest-subs-body");
@@ -557,7 +568,7 @@ function renderTables() {
                     <td>${esc(sub.phone)}</td>
                     <td><span class="badge ${esc(sub.tier)}">${esc(sub.tier).toUpperCase()}</span></td>
                     <td>${esc(fcfa(sub.amount))}</td>
-                    <td><span class="badge ${esc(sub.status)}">${sub.status === 'actif' ? 'Actif' : 'Expiré'}</span></td>
+                    <td>${badgeStatut(sub)}</td>
                 </tr>
             `).join('');
         }
@@ -567,18 +578,19 @@ function renderTables() {
     const subsTableBody = document.getElementById("subscriptions-table-body");
     if (subsTableBody) {
         if (demoSubscribers.length === 0) {
-            subsTableBody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:#94A3B8;">Aucun abonnement en base de données</td></tr>`;
+            subsTableBody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:#94A3B8;">Aucun abonnement en base de données</td></tr>`;
         } else {
             subsTableBody.innerHTML = demoSubscribers.map((sub, idx) => `
                 <tr>
                     <td><strong>${esc(sub.name)}</strong></td>
                     <td>${esc(sub.phone)}</td>
                     <td><span class="badge ${esc(sub.tier)}">${esc(sub.tier).toUpperCase()}</span></td>
+                    <td>${sub.invoice ? `<code class="facture">${esc(sub.invoice)}</code>` : '<span class="muted-dash">—</span>'}</td>
                     <td>${esc(sub.expires)}</td>
-                    <td><span class="badge ${esc(sub.status)}">${sub.status === 'actif' ? 'Actif' : 'Expiré'}</span></td>
+                    <td>${badgeStatut(sub)}</td>
                     <td>
                         <button class="btn-primary-sm" onclick="prolongSub(${idx})">
-                            ${sub.status === 'actif' ? 'Prolonger' : 'Réactiver'}
+                            ${sub.status === 'expire' ? 'Réactiver' : 'Prolonger'}
                         </button>
                     </td>
                 </tr>
@@ -609,7 +621,7 @@ function renderTables() {
     const usersTableBody = document.getElementById("users-table-body");
     if (usersTableBody) {
         if (demoUsers.length === 0) {
-            usersTableBody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:#94A3B8;">Aucun utilisateur en base de données</td></tr>`;
+            usersTableBody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:#94A3B8;">Aucun utilisateur en base de données</td></tr>`;
         } else {
             usersTableBody.innerHTML = demoUsers.map(u => `
                 <tr>
@@ -620,8 +632,12 @@ function renderTables() {
                     <td>${u.role !== 'president'
                         ? '<span class="muted-dash">—</span>'
                         : u.forfaitActif
-                            ? `<span class="badge ${esc(u.forfait)}">${esc(u.forfait).toUpperCase()}</span>`
+                            ? `<span class="badge ${esc(u.forfait)}">${esc(u.forfait).toUpperCase()}</span>${u.resilie
+                                ? ` <span class="badge resilie" title="Actif jusqu'au ${esc(u.expires)}, non renouvelé">Résilié</span>` : ''}`
                             : '<span class="badge expire">Inactif</span>'}</td>
+                    <td>${u.essaiUtilise
+                        ? '<span class="badge pending">Utilisé</span>'
+                        : '<span class="muted-dash">—</span>'}</td>
                 </tr>
             `).join('');
         }

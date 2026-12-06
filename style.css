@@ -823,3 +823,7 @@ tr:last-child td {
     margin-left: 6px;
 }
 .btn-secondary-sm:hover { background: #F1F5F9; }
+
+/* Résiliation et factures */
+.badge.resilie { background: #FFEDD5; color: #C2410C; }
+code.facture { font-size: 12px; background: #F3EAD7; color: #13301F; padding: 2px 6px; border-radius: 6px; white-space: nowrap; }
